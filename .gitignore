@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Local env & secrets
+.env
+.env.*
+!.env.example
+
+# Netlify local state (contains siteId link; do not commit)
+.netlify/
+
+# Editor / OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  --canvas: #FAFAF8;
+  --surface: #FFFFFF;
+  --surface-muted: #F3F2EE;
+  --ink: #111113;
+  --ink-muted: #5B5B66;
+  --hairline: rgba(17, 17, 19, 0.09);
+  --hairline-strong: rgba(17, 17, 19, 0.16);
+  --accent-py: #2563EB;
+  --accent-cpp: #BE123C;
+  --accent-ok: #059669;
+  --code-bg: #111318;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: 100%;
+  background-color: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+}
+
+code, pre, .font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Studio Surface Elevation — Clean hairline architectural cards */
+.studio-card {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  box-shadow:
+    0 1px 2px rgba(17, 17, 19, 0.04),
+    0 8px 24px -12px rgba(17, 17, 19, 0.08);
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease;
+}
+
+.studio-card-hover:hover {
+  border-color: var(--hairline-strong);
+  box-shadow:
+    0 4px 10px rgba(17, 17, 19, 0.06),
+    0 20px 40px -16px rgba(17, 17, 19, 0.14);
+}
+
+.studio-tray {
+  background: var(--surface-muted);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+}
+
+.studio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 11px;
+  font-weight: 600;
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.18s ease,
+    background-color 0.18s ease,
+    border-color 0.18s ease;
+  cursor: pointer;
+  user-select: none;
+}
+
+.studio-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.studio-btn:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.99);
+}
+
+.studio-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Code Frame */
+.studio-code-frame {
+  background: var(--code-bg);
+  color: #E5E7EB;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  box-shadow: 0 12px 30px -14px rgba(17, 17, 19, 0.35);
+  overflow: hidden;
+}
+
+.cm-editor {
+  font-family: var(--font-mono) !important;
+  font-size: 13.5px !important;
+  line-height: 1.58 !important;
+}
+
+.cm-editor.cm-focused {
+  outline: none !important;
+}
+
+/* 3D Perspective Hover & Scroll Animations */
+.tilt-3d-wrap {
+  perspective: 1100px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tilt-3d-surface {
+  transform-style: preserve-3d;
+  will-change: transform;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+}
+
+@keyframes scroll3dIn {
+  0% {
+    opacity: 0.25;
+    transform: perspective(900px) rotateX(6deg) translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0deg) translateY(0px);
+  }
+}
+
+.scroll-3d-enter {
+  animation: scroll3dIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center top;
+}
+
+.scroll-3d-visible {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-3d-enter,
+  .tilt-3d-surface,
+  .studio-card,
+  .studio-btn {
+    transition: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+
+/* Subtle horizontal scrollbar hide */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@keyframes subtle-pop {
+  0% { opacity: 0; transform: translateY(6px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.animate-subtle-pop {
+  animation: subtle-pop 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Fingerprint scanner pulse ring */
+@keyframes scan-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.35); }
+  50% { box-shadow: 0 0 0 12px rgba(37, 99, 235, 0); }
+}
+
+.fp-pulse {
+  animation: scan-pulse 2s infinite;
+}
