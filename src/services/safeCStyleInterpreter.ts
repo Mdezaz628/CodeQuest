@@ -1783,7 +1783,15 @@ export function executeCStyleProgram(
         this.matchOp('(');
         const val = this.evalExpr();
         this.matchOp(')');
-        return makeBox({ val: val.v }, false);
+        const box = makeBox(val.v, val.isInt);
+        const targetRef = {
+          get: () => box,
+          set: (b: ValBox) => {
+            box.v = b.v;
+            box.isInt = b.isInt;
+          },
+        };
+        return makeBox({ __kind: 'ptr', targetRef }, false);
       }
 
       // Check C++ `ss >> x` in `while (ss >> x)`
@@ -1812,17 +1820,19 @@ export function executeCStyleProgram(
           let braceDepth = 0;
           while (this.cur < this.endIdx) {
             const tk = this.peek();
-            if (tk.val === '(' || tk.val === '[') depth++;
-            else if (tk.val === '{') braceDepth++;
-            else if (tk.val === '}') braceDepth--;
-            else if (tk.val === ')' || tk.val === ']') {
-              if (depth === 0 && tk.val === ')') break;
-              depth--;
-            } else if (tk.val === ',' && depth === 0 && braceDepth === 0) {
-              argSlices.push({ start: argStart, end: this.cur });
-              this.next();
-              argStart = this.cur;
-              continue;
+            if (tk.kind === 'op') {
+              if (tk.val === '(' || tk.val === '[') depth++;
+              else if (tk.val === '{') braceDepth++;
+              else if (tk.val === '}') braceDepth--;
+              else if (tk.val === ')' || tk.val === ']') {
+                if (depth === 0 && tk.val === ')') break;
+                depth--;
+              } else if (tk.val === ',' && depth === 0 && braceDepth === 0) {
+                argSlices.push({ start: argStart, end: this.cur });
+                this.next();
+                argStart = this.cur;
+                continue;
+              }
             }
             this.next();
           }
