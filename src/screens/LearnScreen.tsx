@@ -188,49 +188,40 @@ export const LearnScreen: React.FC = () => {
     const tPct = tStats.total > 0 ? Math.round((tStats.solved / tStats.total) * 100) : 0;
 
     return (
-      <div className="mx-auto max-w-6xl space-y-5 pb-24 md:pb-10">
-        {/* Back Breadcrumb */}
+      <div className="mx-auto max-w-6xl space-y-3 pb-28 md:pb-10">
+        {/* Compact Back Breadcrumb */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setEnteredTopic(null)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 bg-white px-3.5 py-2 text-xs font-semibold text-[#111113] shadow-xs transition hover:bg-[#F3F2EE]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-black/10 bg-white px-3 py-1.5 text-xs font-semibold text-[#111113] shadow-xs transition hover:bg-[#F3F2EE]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to All Topics</span>
+            <span>Topics</span>
           </button>
 
-          <div className="text-xs font-semibold text-[#5B5B66]">
+          <div className="text-[11px] font-semibold text-[#5B5B66]">
             {LANGUAGE_META[activeLanguage].name} · {LEVEL_META[enteredTopic.level].label} ·{' '}
             <span className="text-[#111113]">{enteredTopicMeta.name}</span>
           </div>
         </div>
 
-        {/* Topic Hero Header */}
-        <div className="studio-card space-y-4 p-5 sm:p-6">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#5B5B66]">
-                <span className="rounded-md bg-[#F3F2EE] px-2 py-0.5 text-[#111113]">
-                  {enteredTopicMeta.category === 'dsa'
-                    ? 'Placement DSA'
-                    : enteredTopicMeta.category === 'aiml'
-                    ? 'AI & ML'
-                    : 'Core'}
+        {/* Compact Topic Header + Inline Progress + Practice Actions */}
+        <div className="studio-card space-y-2.5 p-3.5 sm:p-4">
+          <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-serif text-xl tracking-tight text-[#111113] sm:text-2xl">
+                  {enteredTopicMeta.name}
+                </h1>
+                <span className="rounded-md bg-[#F3F2EE] px-2 py-0.5 text-[10px] font-semibold text-[#111113]">
+                  {tStats.solved}/{tStats.total} ({tPct}%)
                 </span>
-                <span>·</span>
-                <span>{tStats.total} Questions</span>
-                <span>·</span>
-                <span className="text-emerald-700">{tStats.solved} Solved ({tPct}%)</span>
               </div>
-
-              <h1 className="font-serif text-3xl tracking-tight text-[#111113]">
-                {enteredTopicMeta.name}
-              </h1>
-              <p className="text-sm text-[#5B5B66]">{enteredTopicMeta.tagline}</p>
+              <p className="mt-0.5 truncate text-xs text-[#5B5B66]">{enteredTopicMeta.tagline}</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {enteredTopicChallenges.length > 0 && (
                 <>
                   <button
@@ -243,7 +234,7 @@ export const LearnScreen: React.FC = () => {
                         })`
                       )
                     }
-                    className="studio-btn border border-black/15 bg-white px-3.5 py-2 text-xs font-semibold text-[#111113] hover:bg-[#F3F2EE]"
+                    className="studio-btn border border-black/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#111113] hover:bg-[#F3F2EE]"
                   >
                     <Shuffle className="h-3.5 w-3.5" />
                     <span>Shuffle 25</span>
@@ -259,7 +250,7 @@ export const LearnScreen: React.FC = () => {
                         topicDifficultyFilter
                       )
                     }
-                    className="studio-btn bg-[#111113] px-4 py-2 text-xs font-semibold text-white hover:bg-[#27272A]"
+                    className="studio-btn bg-[#111113] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#27272A]"
                   >
                     <span>
                       Practice{' '}
@@ -276,7 +267,7 @@ export const LearnScreen: React.FC = () => {
             </div>
           </div>
 
-          <div className="h-2 w-full overflow-hidden rounded-full bg-[#F3F2EE]">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#F3F2EE]">
             <div
               className="h-full rounded-full transition-all duration-300"
               style={{
@@ -285,11 +276,9 @@ export const LearnScreen: React.FC = () => {
               }}
             />
           </div>
-        </div>
 
-        {/* Prominent Easy / Medium / Hard Filter Controls inside Topic */}
-        <div className="studio-card space-y-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Easy / Medium / Hard Filter Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/8 pt-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -316,7 +305,7 @@ export const LearnScreen: React.FC = () => {
                       setTopicDifficultyFilter(tab.id);
                       setTopicPageLimit(36);
                     }}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                       active
                         ? activeStyle
                         : 'border-black/10 bg-[#FAFAF8] text-[#5B5B66] hover:text-[#111113]'
@@ -328,28 +317,27 @@ export const LearnScreen: React.FC = () => {
               })}
             </div>
 
-            <span className="text-xs font-semibold text-[#5B5B66]">
-              Showing <strong className="text-[#111113]">{enteredTopicChallenges.length}</strong>{' '}
-              questions
+            <span className="text-[11px] font-semibold text-[#5B5B66]">
+              <strong className="text-[#111113]">{enteredTopicChallenges.length}</strong> questions
             </span>
           </div>
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div className="relative">
-              <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-[#5B5B66]" />
+              <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-[#5B5B66]" />
               <input
                 type="text"
                 value={topicSearch}
                 onChange={(e) => setTopicSearch(e.target.value)}
-                placeholder={`Search ${enteredTopicMeta.name} questions...`}
-                className="w-full rounded-xl border border-black/15 bg-[#FAFAF8] py-2 pr-3 pl-8 text-xs font-medium outline-none focus:border-[#2563EB]"
+                placeholder={`Search ${enteredTopicMeta.name}...`}
+                className="w-full rounded-xl border border-black/15 bg-[#FAFAF8] py-1.5 pr-3 pl-8 text-xs font-medium outline-none focus:border-[#2563EB]"
               />
             </div>
 
             <select
               value={topicTypeFilter}
               onChange={(e) => setTopicTypeFilter(e.target.value as GameType | 'all')}
-              className="rounded-xl border border-black/15 bg-[#FAFAF8] px-2.5 py-2 text-xs font-medium"
+              className="rounded-xl border border-black/15 bg-[#FAFAF8] px-2.5 py-1.5 text-xs font-medium"
             >
               <option value="all">All Formats</option>
               {(Object.keys(GAME_TYPE_META) as GameType[]).map((gt) => (
@@ -366,7 +354,7 @@ export const LearnScreen: React.FC = () => {
                   e.target.value as 'all' | 'unsolved' | 'solved' | 'bookmarked'
                 )
               }
-              className="rounded-xl border border-black/15 bg-[#FAFAF8] px-2.5 py-2 text-xs font-medium"
+              className="rounded-xl border border-black/15 bg-[#FAFAF8] px-2.5 py-1.5 text-xs font-medium"
             >
               <option value="all">All Status</option>
               <option value="unsolved">Unsolved Only</option>
@@ -454,7 +442,7 @@ export const LearnScreen: React.FC = () => {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-24 md:pb-10">
+    <div className="mx-auto max-w-6xl space-y-6 pb-28 md:pb-10">
       {/* Top Studio Hero */}
       <Scroll3DReveal>
         <div className="studio-card p-5 sm:p-7">
@@ -603,7 +591,7 @@ export const LearnScreen: React.FC = () => {
               viewMode === 'problems' ? 'bg-white text-[#111113] shadow-xs' : 'text-[#5B5B66]'
             }`}
           >
-            Problem Bank ({langProblems.length})
+            Direct Questions ({langProblems.length})
           </button>
         </div>
 

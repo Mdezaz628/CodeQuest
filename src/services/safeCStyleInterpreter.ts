@@ -539,9 +539,10 @@ export function executeCStyleProgram(
   };
 
   scanClassOrTop(0, toks.length - 1);
-  if (globalMainClass && !fns.has('main')) {
+  const mainCls = globalMainClass as { bodyStart: number; bodyEnd: number } | null;
+  if (mainCls && !fns.has('main')) {
     // Allow top-level snippet if no explicit class Main wrapper
-    fns.set('main', { name: 'main', params: [], bodyStart: globalMainClass.bodyStart, bodyEnd: globalMainClass.bodyEnd });
+    fns.set('main', { name: 'main', params: [], bodyStart: mainCls.bodyStart, bodyEnd: mainCls.bodyEnd });
   }
 
   // Runtime environment frame
@@ -1106,28 +1107,32 @@ export function executeCStyleProgram(
 
     private skipStmt(): void {
       if (this.cur >= this.endIdx) return;
-      if (this.peek().val === '{') {
+      if (this.peek().kind === 'op' && this.peek().val === '{') {
         let d = 0;
         while (this.cur < this.endIdx) {
           const tk = this.next();
-          if (tk.val === '{') d++;
-          else if (tk.val === '}') {
-            d--;
-            if (d === 0) break;
+          if (tk.kind === 'op') {
+            if (tk.val === '{') d++;
+            else if (tk.val === '}') {
+              d--;
+              if (d === 0) break;
+            }
           }
         }
         return;
       }
       if (this.peek().kind === 'id' && (this.peek().val === 'if' || this.peek().val === 'for' || this.peek().val === 'while')) {
         this.next();
-        if (this.peek().val === '(') {
+        if (this.peek().kind === 'op' && this.peek().val === '(') {
           let d = 0;
           while (this.cur < this.endIdx) {
             const tk = this.next();
-            if (tk.val === '(') d++;
-            else if (tk.val === ')') {
-              d--;
-              if (d === 0) break;
+            if (tk.kind === 'op') {
+              if (tk.val === '(') d++;
+              else if (tk.val === ')') {
+                d--;
+                if (d === 0) break;
+              }
             }
           }
         }
@@ -1138,7 +1143,7 @@ export function executeCStyleProgram(
         }
         return;
       }
-      while (this.cur < this.endIdx && this.peek().val !== ';') {
+      while (this.cur < this.endIdx && !(this.peek().kind === 'op' && this.peek().val === ';')) {
         this.next();
       }
       this.matchOp(';');
@@ -1374,11 +1379,9 @@ export function executeCStyleProgram(
       let left = this.evalLogicalAnd();
       while (this.matchOp('||')) {
         if (isTruthy(left.v)) {
-          // Short-circuit: parse & discard RHS without mutating side effects
-          const save = this.cur;
-          this.skipBinaryRhs();
-          void save;
-          return makeBox(true, false);
+          this.skipBinaryRhs(false);
+          left = makeBox(true, false);
+          continue;
         }
         const right = this.evalLogicalAnd();
         left = makeBox(isTruthy(right.v), false);
@@ -1390,8 +1393,9 @@ export function executeCStyleProgram(
       let left = this.evalBitOr();
       while (this.matchOp('&&')) {
         if (!isTruthy(left.v)) {
-          this.skipBinaryRhs();
-          return makeBox(false, false);
+          this.skipBinaryRhs(true);
+          left = makeBox(false, false);
+          continue;
         }
         const right = this.evalBitOr();
         left = makeBox(isTruthy(right.v), false);
@@ -1399,16 +1403,21 @@ export function executeCStyleProgram(
       return left;
     }
 
-    private skipBinaryRhs(): void {
+    private skipBinaryRhs(stopOnAnd: boolean): void {
       let parens = 0;
       while (this.cur < this.endIdx) {
         const tk = this.peek();
-        if (tk.val === '(' || tk.val === '[') parens++;
-        else if (tk.val === ')' || tk.val === ']') {
-          if (parens === 0) break;
-          parens--;
-        } else if (parens === 0 && (tk.val === ';' || tk.val === ',' || tk.val === '?' || tk.val === ':' || tk.val === '||' || tk.val === '&&')) {
-          break;
+        if (tk.kind === 'op') {
+          if (tk.val === '(' || tk.val === '[') parens++;
+          else if (tk.val === ')' || tk.val === ']') {
+            if (parens === 0) break;
+            parens--;
+          } else if (
+            parens === 0 &&
+            (tk.val === ';' || tk.val === ',' || tk.val === '?' || tk.val === ':' || tk.val === '||' || (stopOnAnd && tk.val === '&&'))
+          ) {
+            break;
+          }
         }
         this.next();
       }
@@ -1611,24 +1620,25 @@ export function executeCStyleProgram(
     }
 
     private invokeMethod(targetBox: ValBox, method: string, args: ValBox[]): ValBox {
-      const target = targetBox.v as Record<string, unknown>;
+      const targetVal = targetBox.v;
+      if (typeof targetVal === 'string') {
+        if (method === 'equals') return makeBox(targetVal === toText(args[0]?.v), false);
+        if (method === 'charAt') return makeBox(targetVal[toNum(args[0]?.v)] || '', false);
+        if (method === 'length' || method === 'size') return makeBox(targetVal.length, true);
+        if (method === 'empty' || method === 'isEmpty') return makeBox(targetVal.length === 0, false);
+        if (method === 'substr' || method === 'substring') {
+          const s = toNum(args[0]?.v);
+          const len = args[1] ? toNum(args[1].v) : undefined;
+          return makeBox(method === 'substr' && len !== undefined ? targetVal.slice(s, s + len) : targetVal.slice(s, len), false);
+        }
+      }
+      const target = targetVal as Record<string, unknown>;
       if (target && typeof target[method] === 'function') {
         const res = (target[method] as (...a: unknown[]) => unknown)(...args.map((a) => a.v));
         if (res && typeof res === 'object' && 'v' in (res as Record<string, unknown>)) {
           return res as ValBox;
         }
         return makeBox(res, typeof res === 'number' && Number.isInteger(res));
-      }
-      if (typeof target === 'string') {
-        if (method === 'equals') return makeBox(target === toText(args[0]?.v), false);
-        if (method === 'charAt') return makeBox(target[toNum(args[0]?.v)] || '', false);
-        if (method === 'length' || method === 'size') return makeBox(target.length, true);
-        if (method === 'empty' || method === 'isEmpty') return makeBox(target.length === 0, false);
-        if (method === 'substr' || method === 'substring') {
-          const s = toNum(args[0]?.v);
-          const len = args[1] ? toNum(args[1].v) : undefined;
-          return makeBox(method === 'substr' && len !== undefined ? target.slice(s, s + len) : target.slice(s, len), false);
-        }
       }
       if (target && target.__kind === 'list') {
         const arr = target.__rawArr as unknown[];

@@ -567,11 +567,18 @@ export function executePythonProgram(
   };
 
   const contextlibMod = {
-    contextmanager: (fn: PyCallable): PyCallable => ({
-      __pyfn: true,
-      params: fn.params,
-      call: (pos, kw) => fn.call(pos, kw),
-    }),
+    contextmanager: {
+      __pyfn: true as const,
+      params: [{ name: 'fn' }],
+      call: (pos: unknown[]): PyCallable => {
+        const fn = pos[0] as PyCallable;
+        return {
+          __pyfn: true,
+          params: fn?.params || [],
+          call: (cPos, cKw) => ({ __pycmFn: fn, pos: cPos, kw: cKw }),
+        };
+      },
+    },
   };
 
   const lookup = (scopes: PyScope[], name: string): { found: boolean; val: unknown } => {
@@ -699,7 +706,11 @@ export function executePythonProgram(
         const val = Number(args[0]);
         const d = Number(args[1] ?? 0);
         const f = 10 ** d;
-        return Math.round(val * f) / f;
+        const scaled = val * f;
+        const fl = Math.floor(scaled);
+        const diff = scaled - fl;
+        const r = Math.abs(diff - 0.5) < 1e-9 ? (fl % 2 === 0 ? fl : fl + 1) : Math.round(scaled);
+        return d <= 0 ? r : Number((r / f).toFixed(d));
       },
       abs: (args) => Math.abs(Number(args[0])),
       len: (args) => pyIterable(args[0]).length,
@@ -722,6 +733,7 @@ export function executePythonProgram(
         return res;
       },
       list: (args) => (args.length === 0 ? [] : [...pyIterable(args[0])]),
+      tuple: (args) => mkTuple(args.length === 0 ? [] : [...pyIterable(args[0])]),
       set: (args) => mkSet(args.length === 0 ? [] : pyIterable(args[0])),
       dict: () => mkDict(),
       enumerate: (args) => pyIterable(args[0]).map((v, idx) => mkTuple([idx, v])),
@@ -857,16 +869,74 @@ export function executePythonProgram(
       return parseTernary();
     };
 
-    const parseTernary = (): unknown => {
-      const yes = parseOr();
-      if (peek().kind === 'id' && peek().val === 'if') {
+    const skipExprUntil = (stopIds: Set<string>) => {
+      let d = 0;
+      while (cur < toks.length - 1) {
+        const tk = peek();
+        if (tk.kind === 'op') {
+          if (tk.val === '(' || tk.val === '[' || tk.val === '{') d++;
+          else if (tk.val === ')' || tk.val === ']' || tk.val === '}') {
+            if (d === 0) break;
+            d--;
+          } else if (d === 0 && (tk.val === ',' || tk.val === ':')) break;
+        } else if (tk.kind === 'eof') {
+          break;
+        } else if (d === 0 && tk.kind === 'id' && stopIds.has(tk.val)) {
+          break;
+        }
         next();
-        const cond = parseOr();
-        matchId('else');
-        const no = parseTernary();
-        return pyBool(cond) ? yes : no;
       }
-      return yes;
+    };
+
+    const parseTernary = (): unknown => {
+      const startCur = cur;
+      let d = 0;
+      let ifIdx = -1;
+      let elseIdx = -1;
+      let ternDepth = 0;
+      let scan = startCur;
+      while (scan < toks.length - 1) {
+        const tk = toks[scan];
+        if (tk.kind === 'op') {
+          if (tk.val === '(' || tk.val === '[' || tk.val === '{') d++;
+          else if (tk.val === ')' || tk.val === ']' || tk.val === '}') {
+            if (d === 0) break;
+            d--;
+          } else if (d === 0 && (tk.val === ',' || tk.val === ':')) {
+            break;
+          }
+        } else if (d === 0 && tk.kind === 'id') {
+          if (tk.val === 'for') break;
+          if (tk.val === 'if') {
+            if (ifIdx === -1) ifIdx = scan;
+            else ternDepth++;
+          } else if (tk.val === 'else') {
+            if (ifIdx !== -1) {
+              if (ternDepth === 0) {
+                elseIdx = scan;
+                break;
+              }
+              ternDepth--;
+            }
+          }
+        }
+        scan++;
+      }
+      if (ifIdx !== -1 && elseIdx !== -1) {
+        cur = ifIdx + 1;
+        const cond = parseOr();
+        if (pyBool(cond)) {
+          cur = startCur;
+          const yes = parseOr();
+          cur = elseIdx + 1;
+          skipExprUntil(new Set(['for']));
+          return yes;
+        }
+        cur = elseIdx + 1;
+        return parseTernary();
+      }
+      cur = startCur;
+      return parseOr();
     };
 
     const parseOr = (): unknown => {
@@ -874,7 +944,7 @@ export function executePythonProgram(
       while (peek().kind === 'id' && peek().val === 'or') {
         next();
         if (pyBool(left)) {
-          parseAnd();
+          skipExprUntil(new Set(['if', 'else', 'for', 'or']));
           continue;
         }
         left = parseAnd();
@@ -887,7 +957,7 @@ export function executePythonProgram(
       while (peek().kind === 'id' && peek().val === 'and') {
         next();
         if (!pyBool(left)) {
-          parseNot();
+          skipExprUntil(new Set(['if', 'else', 'for', 'or', 'and']));
           continue;
         }
         left = parseNot();
@@ -1046,8 +1116,19 @@ export function executePythonProgram(
           } else {
             const idxVal = parseTop();
             matchOp(']');
-            if (Array.isArray(val) || isTuple(val) || typeof val === 'string') {
-              const items = Array.isArray(val) ? val : isTuple(val) ? val.items : val;
+            if (
+              Array.isArray(val) ||
+              isTuple(val) ||
+              typeof val === 'string' ||
+              (val && typeof val === 'object' && Array.isArray((val as { __rawArr?: unknown[] }).__rawArr))
+            ) {
+              const items = Array.isArray(val)
+                ? val
+                : isTuple(val)
+                ? val.items
+                : typeof val === 'string'
+                ? val
+                : (val as { __rawArr: unknown[] }).__rawArr;
               const rawIdx = Number(idxVal);
               const pos = rawIdx < 0 ? items.length + rawIdx : rawIdx;
               val = items[pos];
@@ -1066,7 +1147,11 @@ export function executePythonProgram(
         } else if (matchOp('(')) {
           const { posArgs, kwArgs } = parseCallArgs();
           const fn = val as PyCallable;
-          val = fn?.__pyfn ? fn.call(posArgs, kwArgs) : val;
+          val = fn?.__pyfn
+            ? fn.call(posArgs, kwArgs)
+            : typeof fn === 'function'
+            ? (fn as (...a: unknown[]) => unknown)(...posArgs)
+            : val;
         } else {
           break;
         }
@@ -1090,6 +1175,13 @@ export function executePythonProgram(
             const kw = next().val;
             next();
             kwArgs[kw] = parseTop();
+          } else if (matchOp('**')) {
+            const d = parseTop();
+            if (isDict(d)) {
+              for (const [k, v] of d.map.entries()) kwArgs[pyStr(k)] = v;
+            } else if (d && typeof d === 'object') {
+              Object.assign(kwArgs, d as Record<string, unknown>);
+            }
           } else if (matchOp('*')) {
             posArgs.push(...pyIterable(parseTop()));
           } else {
@@ -1170,7 +1262,7 @@ export function executePythonProgram(
           const v1 = parseTop();
           entries.push([k1, v1]);
           while (matchOp(',')) {
-            if (peek().val === '}') break;
+            if (peek().kind === 'op' && peek().val === '}') break;
             const k = parseTop();
             matchOp(':');
             const v = parseTop();
@@ -1181,7 +1273,7 @@ export function executePythonProgram(
         }
         const setItems = [k1];
         while (matchOp(',')) {
-          if (peek().val === '}') break;
+          if (peek().kind === 'op' && peek().val === '}') break;
           setItems.push(parseTop());
         }
         matchOp('}');
@@ -1229,13 +1321,17 @@ export function executePythonProgram(
     let endIdx = -1;
     for (let k = start; k < toks.length - 1; k++) {
       const tk = toks[k];
-      if ('([{'.includes(tk.val)) depth++;
-      else if (')]}'.includes(tk.val)) {
-        if (depth === 0 && tk.val === closingChar) {
-          endIdx = k;
-          break;
+      if (tk.kind === 'op') {
+        if ('([{'.includes(tk.val)) depth++;
+        else if (')]}'.includes(tk.val)) {
+          if (depth === 0 && tk.val === closingChar) {
+            endIdx = k;
+            break;
+          }
+          depth--;
+        } else if (depth === 0 && tk.val === ',' && (forIdx === -1 || inIdx !== -1)) {
+          return null;
         }
-        depth--;
       } else if (depth === 0 && tk.kind === 'id') {
         if (tk.val === 'for' && forIdx === -1) forIdx = k;
         else if (tk.val === 'in' && forIdx !== -1 && inIdx === -1) inIdx = k;
@@ -1306,7 +1402,7 @@ export function executePythonProgram(
     return undefined;
   }
 
-  function execBlock(scopes: PyScope[], block: PyBlockNode): void {
+  function execBlock(scopes: PyScope[], block: PyBlockNode, onYield?: (val: unknown) => void): void {
     for (const stmt of block.stmts) {
       tick();
       if (stmt.kind === 'simple') {
@@ -1314,20 +1410,30 @@ export function executePythonProgram(
         if (!t || t === 'pass') continue;
         if (t === 'break') throw new PyBreak();
         if (t === 'continue') throw new PyContinue();
-        if (t.startsWith('raise ')) throw new PyValueError(t.slice(6));
+        if (t === 'raise' || t.startsWith('raise ')) {
+          const rExpr = t.slice(5).trim();
+          if (rExpr === 'StopIteration' || rExpr.startsWith('StopIteration(')) {
+            throw new PyStopIteration();
+          }
+          throw new PyValueError(rExpr);
+        }
         if (t === 'return' || t.startsWith('return ')) {
           const expr = t.slice(6).trim();
           throw new PyReturn(expr ? evalPyExpr(scopes, expr) : null);
         }
-        if (t.startsWith('yield ')) {
-          const val = evalPyExpr(scopes, t.slice(6));
-          const yieldBucket = lookup(scopes, '__yields');
-          if (yieldBucket.found && Array.isArray(yieldBucket.val)) {
-            yieldBucket.val.push(val);
+        if (t === 'yield' || t.startsWith('yield ')) {
+          const expr = t.slice(5).trim();
+          const val = expr ? evalPyExpr(scopes, expr) : null;
+          if (onYield) {
+            onYield(val);
+          } else {
+            const yieldBucket = lookup(scopes, '__yields');
+            if (yieldBucket.found && Array.isArray(yieldBucket.val)) {
+              yieldBucket.val.push(val);
+            }
           }
           continue;
         }
-        if (t === 'yield') continue;
 
         if (t.startsWith('import ') || t.startsWith('from ')) {
           const impMatch = t.match(/^import\s+(\w+)/);
@@ -1384,18 +1490,18 @@ export function executePythonProgram(
         evalPyExpr(scopes, t);
       } else if (stmt.kind === 'if') {
         if (pyBool(evalPyExpr(scopes, stmt.cond))) {
-          execBlock(scopes, stmt.body);
+          execBlock(scopes, stmt.body, onYield);
         } else {
           let matched = false;
           for (const ef of stmt.elifs) {
             if (pyBool(evalPyExpr(scopes, ef.cond))) {
-              execBlock(scopes, ef.body);
+              execBlock(scopes, ef.body, onYield);
               matched = true;
               break;
             }
           }
           if (!matched && stmt.elseBody) {
-            execBlock(scopes, stmt.elseBody);
+            execBlock(scopes, stmt.elseBody, onYield);
           }
         }
       } else if (stmt.kind === 'for') {
@@ -1404,7 +1510,7 @@ export function executePythonProgram(
           tick();
           assignTarget(scopes, stmt.target, item);
           try {
-            execBlock(scopes, stmt.body);
+            execBlock(scopes, stmt.body, onYield);
           } catch (sig) {
             if (sig instanceof PyBreak) break;
             if (sig instanceof PyContinue) continue;
@@ -1415,7 +1521,7 @@ export function executePythonProgram(
         while (pyBool(evalPyExpr(scopes, stmt.cond))) {
           tick();
           try {
-            execBlock(scopes, stmt.body);
+            execBlock(scopes, stmt.body, onYield);
           } catch (sig) {
             if (sig instanceof PyBreak) break;
             if (sig instanceof PyContinue) continue;
@@ -1430,46 +1536,49 @@ export function executePythonProgram(
           if (p.startsWith('*')) return { name: p.slice(1).trim(), star: true };
           return { name: p.trim() };
         });
+        const defScopes = [...scopes];
+        const buildFnScope = (posArgs: unknown[], kwArgs: Record<string, unknown> = {}): PyScope => {
+          const fnScope: PyScope = new Map();
+          let posIdx = 0;
+          for (const pr of params) {
+            if (pr.star) {
+              fnScope.set(pr.name, mkTuple(posArgs.slice(posIdx)));
+              posIdx = posArgs.length;
+            } else if (pr.kwstar) {
+              fnScope.set(pr.name, mkDict(Object.entries(kwArgs)));
+            } else if (posIdx < posArgs.length) {
+              fnScope.set(pr.name, posArgs[posIdx++]);
+            } else if (pr.name in kwArgs) {
+              fnScope.set(pr.name, kwArgs[pr.name]);
+            } else if ('defaultVal' in pr) {
+              fnScope.set(pr.name, pr.defaultVal);
+            }
+          }
+          return fnScope;
+        };
         const hasYield = JSON.stringify(stmt.body).includes('yield');
-        let fnObj: PyCallable = {
+        let fnObj: PyCallable & { __pyMeta?: unknown } = {
           __pyfn: true,
           params,
-          call: (posArgs) => {
-            const fnScope: PyScope = new Map();
-            let posIdx = 0;
-            for (const pr of params) {
-              if (pr.star) {
-                fnScope.set(pr.name, mkTuple(posArgs.slice(posIdx)));
-                posIdx = posArgs.length;
-              } else if (pr.kwstar) {
-                fnScope.set(pr.name, mkDict());
-              } else if (posIdx < posArgs.length) {
-                fnScope.set(pr.name, posArgs[posIdx++]);
-              } else if ('defaultVal' in pr) {
-                fnScope.set(pr.name, pr.defaultVal);
-              }
-            }
+          __pyMeta: { body: stmt.body, defScopes, buildFnScope },
+          call: (posArgs, kwArgs) => {
+            const fnScope = buildFnScope(posArgs, kwArgs);
+            const runScopes = [...defScopes, fnScope];
             if (hasYield) {
               const yielded: unknown[] = [];
               fnScope.set('__yields', yielded);
-              scopes.push(fnScope);
               try {
-                execBlock(scopes, stmt.body);
+                execBlock(runScopes, stmt.body);
               } catch (sig) {
                 if (!(sig instanceof PyReturn)) throw sig;
-              } finally {
-                scopes.pop();
               }
               return { __iter: () => yielded };
             }
-            scopes.push(fnScope);
             try {
-              execBlock(scopes, stmt.body);
+              execBlock(runScopes, stmt.body);
             } catch (sig) {
               if (sig instanceof PyReturn) return sig.value;
               throw sig;
-            } finally {
-              scopes.pop();
             }
             return null;
           },
@@ -1523,7 +1632,7 @@ export function executePythonProgram(
                 instance[mName] = {
                   __pyfn: true,
                   params: [],
-                  call: (args, kw) => (mVal as PyCallable).call([instance, ...args], kw),
+                  call: (args: unknown[], kw?: Record<string, unknown>) => (mVal as PyCallable).call([instance, ...args], kw),
                 };
               } else {
                 instance[mName] = mVal;
@@ -1552,17 +1661,36 @@ export function executePythonProgram(
         scopes[scopes.length - 1].set(stmt.name, clsCallable);
       } else if (stmt.kind === 'try') {
         try {
-          execBlock(scopes, stmt.body);
+          execBlock(scopes, stmt.body, onYield);
         } catch (err) {
           if (err instanceof PyReturn || err instanceof PyBreak || err instanceof PyContinue) throw err;
-          if (stmt.exceptBody) execBlock(scopes, stmt.exceptBody);
+          if (stmt.exceptBody) execBlock(scopes, stmt.exceptBody, onYield);
         } finally {
-          if (stmt.finallyBody) execBlock(scopes, stmt.finallyBody);
+          if (stmt.finallyBody) execBlock(scopes, stmt.finallyBody, onYield);
         }
       } else if (stmt.kind === 'with') {
-        const res = evalPyExpr(scopes, stmt.expr);
-        if (stmt.varName) scopes[scopes.length - 1].set(stmt.varName, res);
-        execBlock(scopes, stmt.body);
+        const res = evalPyExpr(scopes, stmt.expr) as {
+          __pycmFn?: PyCallable & {
+            __pyMeta?: {
+              body: PyBlockNode;
+              defScopes: PyScope[];
+              buildFnScope: (pos: unknown[], kw?: Record<string, unknown>) => PyScope;
+            };
+          };
+          pos?: unknown[];
+          kw?: Record<string, unknown>;
+        };
+        if (res && res.__pycmFn?.__pyMeta) {
+          const meta = res.__pycmFn.__pyMeta;
+          const cmScope = meta.buildFnScope(res.pos || [], res.kw);
+          execBlock([...meta.defScopes, cmScope], meta.body, (yieldVal) => {
+            if (stmt.varName) scopes[scopes.length - 1].set(stmt.varName, yieldVal);
+            execBlock(scopes, stmt.body, onYield);
+          });
+        } else {
+          if (stmt.varName) scopes[scopes.length - 1].set(stmt.varName, res);
+          execBlock(scopes, stmt.body, onYield);
+        }
       }
     }
   }

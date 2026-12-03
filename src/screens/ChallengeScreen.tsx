@@ -5,7 +5,7 @@ import { NoRunGames } from '../components/games/NoRunGames';
 import { GAME_TYPE_META, LANGUAGE_META, LEVEL_META } from '../data/curriculum';
 import { useGame } from '../context/GameContext';
 import { getExplanationText } from '../services/dataService';
-import type { Difficulty, ExecutionResult } from '../types';
+import type { Difficulty } from '../types';
 
 export const ChallengeScreen: React.FC = () => {
   const {
@@ -24,7 +24,6 @@ export const ChallengeScreen: React.FC = () => {
   } = useGame();
 
   const challenge = activeSession?.challenges[activeSession.currentIndex];
-  const [phoneTab, setPhoneTab] = useState<'problem' | 'code' | 'result'>('problem');
   const [hintsOpenCount, setHintsOpenCount] = useState(0);
   const [mistakes, setMistakes] = useState(0);
   const [solvedNow, setSolvedNow] = useState(false);
@@ -33,7 +32,6 @@ export const ChallengeScreen: React.FC = () => {
   const [showReportBox, setShowReportBox] = useState(false);
   const [reportReason, setReportReason] = useState('Wrong answer or test case');
   const [reportDetails, setReportDetails] = useState('');
-  const [latestExec, setLatestExec] = useState<ExecutionResult | null>(null);
 
   useEffect(() => {
     if (!challenge) return;
@@ -42,8 +40,6 @@ export const ChallengeScreen: React.FC = () => {
     setSolvedNow(false);
     setShowSolution(false);
     setShowReportBox(false);
-    setLatestExec(null);
-    setPhoneTab(challenge.type === 'bug_hunt' || challenge.type === 'write_code' ? 'code' : 'problem');
   }, [challenge?.id]);
 
   if (!activeSession || !challenge) {
@@ -331,7 +327,6 @@ export const ChallengeScreen: React.FC = () => {
           draftCode={snapshot.drafts[challenge.id]}
           onSaveDraft={(code) => saveDraft(challenge.id, code)}
           onResult={handleResult}
-          onExecutionComplete={(res) => setLatestExec(res)}
           solved={solvedNow}
         />
       ) : (
@@ -345,7 +340,7 @@ export const ChallengeScreen: React.FC = () => {
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 pb-20 md:pb-8">
+    <div className="mx-auto max-w-6xl space-y-4 pb-28 md:pb-8">
       {/* Clean Session Bar */}
       <div className="studio-card space-y-2.5 px-3.5 py-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -411,68 +406,10 @@ export const ChallengeScreen: React.FC = () => {
         )}
       </div>
 
-      {/* Mobile Tabs (< md) */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl border border-black/10 bg-[#F3F2EE] p-1 md:hidden">
-        {(['problem', 'code', 'result'] as const).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setPhoneTab(tab)}
-            className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
-              phoneTab === tab ? 'bg-white text-[#111113] shadow-xs' : 'text-[#5B5B66]'
-            }`}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      {/* Mobile View */}
+      {/* Mobile Unified View (< md): Always shows full question directly above workspace */}
       <div className="space-y-4 md:hidden">
-        {phoneTab === 'problem' && (
-          <>
-            {problemPane}
-            {correctInlineBanner}
-            {!solvedNow && (
-              <button
-                type="button"
-                onClick={() => setPhoneTab('code')}
-                className="studio-btn w-full bg-[#111113] py-3 text-sm text-white"
-              >
-                Open Workspace →
-              </button>
-            )}
-          </>
-        )}
-        {phoneTab === 'code' && (
-          <>
-            <div className="studio-card p-3.5 text-xs">
-              <div className="font-bold text-[#111113]">{challenge.title}</div>
-              <p className="mt-1 text-[#5B5B66]">{challenge.prompt}</p>
-            </div>
-            {interactivePane}
-          </>
-        )}
-        {phoneTab === 'result' && (
-          <div className="studio-card space-y-3 p-4 text-xs">
-            <div className="font-bold text-[#111113]">Latest Output</div>
-            {latestExec ? (
-              <>
-                <div className={latestExec.ok ? 'font-semibold text-emerald-700' : 'font-semibold text-rose-700'}>
-                  {latestExec.ok ? 'All tests passed' : 'Needs fixes'}
-                </div>
-                {latestExec.stderr && (
-                  <pre className="rounded-xl bg-rose-50 p-2.5 font-mono text-rose-800">{latestExec.stderr}</pre>
-                )}
-                {latestExec.stdout && (
-                  <pre className="rounded-xl bg-[#111318] p-2.5 font-mono text-emerald-300">{latestExec.stdout}</pre>
-                )}
-              </>
-            ) : (
-              <p className="text-[#5B5B66]">Run your solution in the Code tab to inspect output.</p>
-            )}
-          </div>
-        )}
+        {problemPane}
+        {interactivePane}
       </div>
 
       {/* Desktop Split Panes */}
